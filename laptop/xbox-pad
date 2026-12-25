@@ -1,0 +1,31 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Use the Xbox One pad through the laptop's own Wi-Fi card, without a dongle or cable.
+#   xbox-pad play    start; stops by itself when the pad has been off for a minute
+#                    The internet stays on if the router is on the pad's channel (1), otherwise it is off meanwhile.
+#                    Add 'online' or 'offline' to choose yourself.
+#   xbox-pad stop    stop now
+#   xbox-pad pair    pair the pad again (only needed if it was paired with something else)
+#   xbox-pad status  what is going on
+case "$1" in play|stop|pair|status) ;; *) sed -n 3,9p "$0"; exit 1 ;; esac
+D=$(dirname "$(readlink -f "$0")"); I=${IFACE:-wlo1}; U=xbox-pad; [ -n "$PAD" ] || { [ -f "$D/pad.conf" ] && . "$D/pad.conf"; }
+[ "$1" = status ] && { systemctl is-active $U; tail -n 5 "$D/pair-${TAG:-play}.log"; exit; }
+[ "$(id -u)" = 0 ] || exec sudo --preserve-env=IFACE,PAD,TAG,IDLE_SECS,TRIAL,MODE "$0" "$@"
+common=(--collect --quiet --unit=$U --setenv=PAD="$PAD" --setenv=CHAN=1 --setenv=HINTS=a53099 --setenv=MASKS=ffffffffffff,010f8fff871f "--setenv=ONLY=setup B")
+case "$1" in
+play)
+  [ -n "$PAD" ] || { echo "which pad? Copy pad.conf.example to pad.conf and put its address in."; exit 1; }
+  systemctl is-active -q $U && { echo "already running"; exit 1; }
+  M=$2; [ -n "$M" ] || { iw dev "$I" link 2>/dev/null | grep -q "freq: 2412" && M=online || M=offline; }
+  case $M in online) K=1; T="The internet stays on." ;; offline) K=0; T="The internet is OFF until you stop: the router is not on channel 1." ;; *) echo "online or offline?"; exit 1 ;; esac
+  C=$(nmcli -g GENERAL.CON-UUID device show "$I" 2>/dev/null)
+  # ExecStopPost runs however the program ends, even after a crash
+  systemd-run "${common[@]}" --setenv=TAG="${TAG:-play}" --setenv=FOREVER=1 --setenv=KEEP=$K --setenv=SCHED=0 --setenv=WAKE_SECS=1 ${TRIAL:+--setenv=TRIAL=$TRIAL} ${MODE:+--setenv=MODE=$MODE} \
+    --setenv=IDLE_SECS="${IDLE_SECS:-60}" --property=ExecStopPost="/usr/bin/python3 $D/probe.py restore $I $C" /usr/bin/python3 "$D/pair.py" run "$I" &&
+  echo "Started. Press the Xbox button on the pad. $T Stops when the pad has been off for a minute, or with: $0 stop" ;;
+stop) systemctl stop $U; echo "Stopped." ;;
+pair)
+  systemd-run "${common[@]}" --setenv=TAG=real --setenv=KEEP=1 --setenv=SCHED=1 --setenv=WAKE_SECS=0 --setenv=TOTAL_SECS=90 \
+    --setenv=REOFFER_SECS=25 --setenv=PLAY_SECS=3 /usr/bin/python3 "$D/pair.py" run "$I" &&
+  echo "Hold the pairing button until the light blinks fast. A steady light means it worked." ;;
+esac

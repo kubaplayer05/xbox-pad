@@ -1,0 +1,15 @@
+# Private: the board's original program (may hold Wi-Fi passwords), device addresses, recordings
+/esp-backup/
+/archive/
+/esp32/src/addresses.h
+/laptop/pad.conf
+*.log
+*.jsonl
+/laptop/*.json
+
+# Tools and build results
+/.tools/
+.pio/
+managed_components/
+sdkconfig.adapter
+__pycache__/
